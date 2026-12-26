@@ -4,9 +4,9 @@ import requests
 import websockets
 import os
 
-usertoken = os.environ.get("TOKEN")
-GUILD_ID = int(os.environ.get("GUILD_ID"))
-CHANNEL_ID = int(os.environ.get("CHANNEL_ID"))
+usertoken = (os.environ.get("TOKEN") or "").strip()
+GUILD_ID = int((os.environ.get("GUILD_ID") or "").strip())
+CHANNEL_ID = int((os.environ.get("CHANNEL_ID") or "").strip())
 
 STATUS = "online"  # online / dnd / idle
 SELF_MUTE = True
