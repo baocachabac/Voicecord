@@ -2,7 +2,6 @@ import asyncio
 import json
 import os
 import re
-import sys
 
 import requests
 import websockets
@@ -10,8 +9,8 @@ import websockets
 TOKEN = re.sub(r"\s+", "", os.environ.get("TOKEN", ""))
 TOKEN = re.sub(r"^(Bot|Bearer)", "", TOKEN, flags=re.IGNORECASE)
 
-GUILD_ID = (os.environ.get("GUILD_ID") or "").strip()
-CHANNEL_ID = (os.environ.get("CHANNEL_ID") or "").strip()
+GUILD_ID = int((os.environ.get("GUILD_ID") or "0").strip() or 0)
+CHANNEL_ID = int((os.environ.get("CHANNEL_ID") or "0").strip() or 0)
 
 STATUS = (os.environ.get("STATUS") or "online").strip().lower()
 SELF_MUTE = (os.environ.get("SELF_MUTE") or "true").lower() == "true"
@@ -97,6 +96,8 @@ async def main():
                     },
                 }))
                 log(f"Sent voice state to {GUILD_ID}/{CHANNEL_ID}")
+            else:
+                log("Không có GUILD_ID/CHANNEL_ID, chỉ giữ online.")
 
             while True:
                 try:
