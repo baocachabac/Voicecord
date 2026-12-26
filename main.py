@@ -1,127 +1,87 @@
 import asyncio
 import json
-import os
-import re
-
 import requests
 import websockets
+import os
 
-TOKEN = re.sub(r"\s+", "", os.environ.get("TOKEN", ""))
-TOKEN = re.sub(r"^(Bot|Bearer)", "", TOKEN, flags=re.IGNORECASE)
+usertoken = (os.environ.get("TOKEN") or "").strip()
+GUILD_ID = int((os.environ.get("GUILD_ID") or "").strip())
+CHANNEL_ID = int((os.environ.get("CHANNEL_ID") or "").strip())
 
-GUILD_ID = int((os.environ.get("GUILD_ID") or "0").strip() or 0)
-CHANNEL_ID = int((os.environ.get("CHANNEL_ID") or "0").strip() or 0)
-
-STATUS = (os.environ.get("STATUS") or "online").strip().lower()
-SELF_MUTE = (os.environ.get("SELF_MUTE") or "true").lower() == "true"
-SELF_DEAF = (os.environ.get("SELF_DEAF") or "false").lower() == "true"
+STATUS = "online"  # online / dnd / idle
+SELF_MUTE = True
+SELF_DEAF = False
 
 API = "https://discord.com/api/v10"
-GATEWAY = "wss://gateway.discord.gg/?v=10&encoding=json"
 
-VALID_STATUS = {"online", "dnd", "idle", "invisible"}
+res = requests.get(f"{API}/users/@me", headers={"Authorization": usertoken})
+if res.status_code != 200:
+    print("Invalid token!")
+    exit()
 
-
-def log(*args):
-    print(*args, flush=True)
-
-
-def check_token():
-    if not TOKEN:
-        log("Missing TOKEN")
-        raise SystemExit(1)
-
-    res = requests.get(
-        f"{API}/users/@me",
-        headers={"Authorization": TOKEN},
-        timeout=15,
-    )
-    log(f"Token check status={res.status_code}")
-    if res.status_code != 200:
-        log("Invalid token!")
-        raise SystemExit(1)
-
-    user = res.json()
-    log(f"Logged in as {user['username']} ({user['id']})!")
-
+user = res.json()
+print(f"Logged in as {user['username']} ({user['id']})!")
 
 async def heartbeat(ws, interval):
-    try:
-        while not ws.closed:
-            await asyncio.sleep(interval / 1000)
-            if ws.closed:
-                break
-            await ws.send(json.dumps({"op": 1, "d": None}))
-    except Exception:
-        return
-
+    while True:
+        await asyncio.sleep(interval / 1000)
+        await ws.send(json.dumps({"op": 1, "d": None}))
 
 async def main():
-    async with websockets.connect(GATEWAY, max_size=10 * 1024 * 1024) as ws:
+    uri = "wss://gateway.discord.gg/?v=10&encoding=json"
+
+    async with websockets.connect(uri, max_size=10 * 1024 * 1024) as ws:
         hello = json.loads(await ws.recv())
-        hb_interval = hello["d"]["heartbeat_interval"]
+        heartbeat_interval = hello["d"]["heartbeat_interval"]
 
-        hb_task = asyncio.create_task(heartbeat(ws, hb_interval))
-        try:
-            await ws.send(json.dumps({
-                "op": 2,
-                "d": {
-                    "token": TOKEN,
-                    "properties": {
-                        "$os": "windows",
-                        "$browser": "chrome",
-                        "$device": "pc",
-                    },
-                    "presence": {
-                        "status": STATUS if STATUS in VALID_STATUS else "online",
-                        "afk": False,
-                    },
+        asyncio.create_task(heartbeat(ws, heartbeat_interval))
+
+        await ws.send(json.dumps({
+            "op": 2,
+            "d": {
+                "token": usertoken,
+                "properties": {
+                    "$os": "Windows",
+                    "$browser": "Discord Client",
+                    "$device": "pc"
                 },
-            }))
+                "presence": {
+                    "status": STATUS,
+                    "afk": False
+                }
+            }
+        }))
 
-            while True:
-                event = json.loads(await ws.recv())
-                if event.get("t") == "READY":
-                    log("Gateway READY")
-                    break
+        while True:
+            event = json.loads(await ws.recv())
+            if event.get("t") == "READY":
+                break
 
-            if GUILD_ID and CHANNEL_ID:
-                await ws.send(json.dumps({
-                    "op": 4,
-                    "d": {
-                        "guild_id": GUILD_ID,
-                        "channel_id": CHANNEL_ID,
-                        "self_mute": SELF_MUTE,
-                        "self_deaf": SELF_DEAF,
-                    },
-                }))
-                log(f"Sent voice state to {GUILD_ID}/{CHANNEL_ID}")
-            else:
-                log("Không có GUILD_ID/CHANNEL_ID, chỉ giữ online.")
+        await ws.send(json.dumps({
+            "op": 4,
+            "d": {
+                "guild_id": GUILD_ID,
+                "channel_id": CHANNEL_ID,
+                "self_mute": SELF_MUTE,
+                "self_deaf": SELF_DEAF
+            }
+        }))
 
-            while True:
-                try:
-                    await ws.recv()
-                except websockets.exceptions.ConnectionClosed:
-                    log("Disconnected (ConnectionClosed), reconnecting...")
-                    break
+        print("Joined the voice channel!")
 
-        finally:
-            hb_task.cancel()
+        while True:
             try:
-                await hb_task
-            except asyncio.CancelledError:
-                pass
-
+                msg = await ws.recv()
+            except:
+                print("Disconnected, reconnecting...")
+                break
 
 async def run():
-    check_token()
     while True:
         try:
             await main()
         except Exception as e:
-            log("Error:", repr(e))
+            print("Error: ", e)
             await asyncio.sleep(5)
-
 
 asyncio.run(run())
